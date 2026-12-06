@@ -12,7 +12,7 @@ namespace FileFinder231
     {
         public const string AppName = "231 File Finder";
         public const string Author = "Lee Sang Il";
-        public const string Version = "1.5";
+        public const string Version = "1.7";
 
         private readonly Settings cfg;
         private readonly Indexer indexer = new Indexer();
@@ -352,9 +352,9 @@ namespace FileFinder231
 
         private void BuildPanels()
         {
-            docs = new ResultPanel("문서 / 파일", new[] { "문서", "문서종류", "문서위치", "수정날짜" }, new[] { 0, 3, 1, 2 },
+            docs = new ResultPanel("문서 / 파일", new[] { "문서", "문서 종류", "문서 위치", "수정 날짜" }, new[] { 0, 3, 1, 2 },
                 new[] { 42f, 9f, 41f, 8f }, Theme.DocAccent, Theme.DocHeader, Theme.DocCaption, false, cfg.GetSort("DocSort", SortMode.DateDesc));
-            folders = new ResultPanel("폴더", new[] { "폴더", "폴더위치", "수정날짜" }, new[] { 0, 1, 2 },
+            folders = new ResultPanel("폴더", new[] { "폴더", "폴더 위치", "수정 날짜" }, new[] { 0, 1, 2 },
                 new[] { 40f, 50f, 10f }, Theme.FolderAccent, Theme.FolderHeader, Theme.FolderCaption, true, cfg.GetSort("FolderSort", SortMode.DateDesc));
             docs.ColumnWidths = cfg.Get("DocColW", "");
             folders.ColumnWidths = cfg.Get("FolderColW", "");
@@ -362,15 +362,13 @@ namespace FileFinder231
             folders.SortChanged += () => { cfg.SetSort("FolderSort", folders.Sort); cfg.Save(); if (useEverything && folders.Truncated) RunSearch(true); };
             docs.Message += m => { panelMsg = m; UpdateResultLabel(); };
             folders.Message += m => { panelMsg = m; UpdateResultLabel(); };
-            SetTypeMode(cfg.GetInt("TypeMode", ResultPanel.TYPE_TEXT));
+            SetTypeMode(cfg.GetInt("TypeModeV2", ResultPanel.TYPE_BADGE));
 
             split.Dock = DockStyle.Fill;
             split.SplitterWidth = 8;
             split.BackColor = Theme.Surface;
             split.Panel1.BackColor = Theme.Surface;
             split.Panel2.BackColor = Theme.Surface;
-            split.Panel1.Padding = new Padding(10, 2, 0, 8);
-            split.Panel2.Padding = new Padding(0, 2, 10, 8);
             split.Panel1.Controls.Add(docs);
             split.Panel2.Controls.Add(folders);
             split.Orientation = cfg.Get("Orientation", "V") == "H" ? Orientation.Horizontal : Orientation.Vertical;
@@ -401,7 +399,7 @@ namespace FileFinder231
             if (mode < 0 || mode > 2) mode = 0;
             docs.TypeMode = mode;
             for (int i = 0; i < typeModeItems.Count; i++) typeModeItems[i].Checked = i == mode;
-            cfg.SetInt("TypeMode", mode);
+            cfg.SetInt("TypeModeV2", mode);
             cfg.Save();
         }
 

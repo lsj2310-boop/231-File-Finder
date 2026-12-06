@@ -23,11 +23,11 @@ namespace FileFinder231
         public static readonly Color Accent = Color.FromArgb(37, 99, 235);       // primary blue
         public static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
         public static readonly Color DocAccent = Color.FromArgb(217, 154, 0);     // documents (amber)
-        public static readonly Color DocHeader = Color.FromArgb(255, 245, 204);
-        public static readonly Color DocCaption = Color.FromArgb(255, 251, 235);
+        public static readonly Color DocHeader = Color.FromArgb(254, 246, 214);
+        public static readonly Color DocCaption = Color.FromArgb(253, 233, 160);
         public static readonly Color FolderAccent = Color.FromArgb(37, 99, 235);  // folders (blue)
-        public static readonly Color FolderHeader = Color.FromArgb(222, 235, 253);
-        public static readonly Color FolderCaption = Color.FromArgb(239, 246, 255);
+        public static readonly Color FolderHeader = Color.FromArgb(230, 243, 254);
+        public static readonly Color FolderCaption = Color.FromArgb(198, 228, 252);
         public static readonly Color Ok = Color.FromArgb(22, 163, 74);
         public static readonly Color Warn = Color.FromArgb(217, 119, 6);
         public static readonly Color Bad = Color.FromArgb(220, 38, 38);

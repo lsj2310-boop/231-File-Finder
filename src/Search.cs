@@ -78,6 +78,26 @@ namespace FileFinder231
             add("xml;json;ini;cfg;yaml;yml", "설정/데이터");
             return m;
         }
+        /// <summary>Category (Word, Excel, PDF ...) or null when the extension is not a known type.</summary>
+        public static string Category(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            int dot = name.LastIndexOf('.');
+            if (dot < 0 || dot == name.Length - 1) return null;
+            string label;
+            return map.TryGetValue(name.Substring(dot + 1), out label) ? label : null;
+        }
+
+        /// <summary>Extension shown in the 문서 종류 column (DOCX, PDF ...).</summary>
+        public static string ExtLabel(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            int dot = name.LastIndexOf('.');
+            if (dot < 0 || dot == name.Length - 1) return "파일";
+            string ext = name.Substring(dot + 1);
+            return ext.Length <= 6 ? ext.ToUpperInvariant() : ext.Substring(0, 6).ToUpperInvariant();
+        }
+
         public static string Of(string name)
         {
             if (string.IsNullOrEmpty(name)) return "";
@@ -411,7 +431,7 @@ namespace FileFinder231
             else if (col == 3)
             {
                 string[] types = new string[n];
-                for (int i = 0; i < n; i++) types[i] = DocTypes.Of(names[i]);
+                for (int i = 0; i < n; i++) types[i] = DocTypes.ExtLabel(names[i]);
                 cmp = (a, b) =>
                 {
                     int c = string.Compare(types[a], types[b], StringComparison.OrdinalIgnoreCase);

@@ -34,6 +34,9 @@ namespace FileFinder231
         private readonly int[] roles;   // per column: 0 name, 1 location, 2 date, 3 type
         private int total = -1;
         private int typeMode;
+        private readonly Color cardBorder;
+        private const int Radius = 9;
+        private readonly Panel bottomStrip = new Panel();
 
         public event Action SortChanged;
         public event Action<string> Message;
@@ -55,24 +58,26 @@ namespace FileFinder231
             sort = initialSort;
             if (SortModes.Column(sort) == 3 && !roles.Contains(3)) sort = SortMode.DateDesc;
             Dock = DockStyle.Fill;
-            BackColor = Theme.Border;
-            Padding = new Padding(1);
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = Theme.Window;
+            Padding = new Padding(1, 0, 1, 0);
+            cardBorder = Theme.Blend(accent, Color.White, 0.62);
 
             // caption bar
             bar.GripStyle = ToolStripGripStyle.Hidden;
-            bar.Renderer = new CaptionRenderer(accent);
+            bar.Renderer = new CaptionRenderer(this, isFolder);
             bar.BackColor = captionBg;
-            bar.Padding = new Padding(10, 3, 6, 3);
+            bar.Padding = new Padding(40, 4, 10, 4);
             bar.AutoSize = false;
-            bar.Height = 30;
+            bar.Height = 42;
             bar.Dock = DockStyle.Top;
-            title.Font = new Font(Theme.FontName, 9.5f, FontStyle.Bold);
+            title.Font = new Font(Theme.FontName, 11.5f, FontStyle.Bold);
             title.ForeColor = Theme.Text;
             count.Font = Theme.Normal;
             count.ForeColor = Theme.TextMuted;
             sortBtn.Alignment = ToolStripItemAlignment.Right;
             sortBtn.DisplayStyle = ToolStripItemDisplayStyle.Text;
-            sortBtn.ForeColor = Theme.Blend(accent, Color.Black, 0.25);
+            sortBtn.ForeColor = Theme.Blend(accent, Color.Black, 0.35);
             sortBtn.Font = Theme.Normal;
             sortBtn.ToolTipText = "정렬 방식 선택 (선택한 방식은 저장됩니다)";
             BuildSortMenu(sortBtn.DropDown as ToolStripDropDownMenu);
@@ -101,7 +106,7 @@ namespace FileFinder231
             grid.EnableHeadersVisualStyles = false;
             grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            grid.ColumnHeadersHeight = 30;
+            grid.ColumnHeadersHeight = 32;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             grid.ScrollBars = ScrollBars.Vertical;
             grid.StandardTab = true;
@@ -122,10 +127,11 @@ namespace FileFinder231
             cs.Padding = new Padding(4, 0, 2, 0);
             grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.RowAlt;
             var cellFont = cs.Font;
-            grid.RowTemplate.Height = Math.Max(18, cellFont.Height + (Type.GetType("Mono.Runtime") != null ? 7 : 6));
+            grid.RowTemplate.Height = Math.Max(22, cellFont.Height + (Type.GetType("Mono.Runtime") != null ? 9 : 8));
             int dateMin = Math.Max(TextRenderer.MeasureText("2026-12-31", cellFont).Width + 18, TextRenderer.MeasureText("수정날짜", hs.Font).Width + 34);
-            int typeMin = Math.Max(TextRenderer.MeasureText("PowerPoint", Theme.SmallBold).Width + 22,
-                                   TextRenderer.MeasureText("문서종류", hs.Font).Width + 34);
+            int typeMin = Math.Max(TextRenderer.MeasureText("XLSX", Theme.SmallBold).Width + 34,
+                                   TextRenderer.MeasureText("문서 종류", hs.Font).Width + 40);
+            dateMin = Math.Max(dateMin, TextRenderer.MeasureText("수정 날짜", hs.Font).Width + 40);
 
             for (int i = 0; i < headers.Length; i++)
             {
@@ -166,26 +172,83 @@ namespace FileFinder231
             headerMenu.Renderer = new LightRenderer();
             BuildSortMenu(headerMenu);
 
+            bottomStrip.Dock = DockStyle.Bottom;
+            bottomStrip.Height = Radius;
+            bottomStrip.BackColor = Theme.Window;
             Controls.Add(grid);
+            Controls.Add(bottomStrip);
             Controls.Add(bar);
             UpdateCaption();
             UpdateGlyphs();
         }
 
-        /// <summary>Caption: flat background with an accent bar on the left.</summary>
+        /// <summary>Rounded card outline (sides; the caption and bottom strip draw the rounded ends).</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var bg = Parent != null ? Parent.BackColor : Theme.Surface;
+            g.Clear(bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Theme.Rounded(r, Radius))
+            {
+                using (var b = new SolidBrush(Theme.Window)) g.FillPath(b, path);
+                using (var p = new Pen(cardBorder)) g.DrawPath(p, path);
+            }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            bottomStrip.Invalidate();
+            Invalidate();
+        }
+
+        protected override void OnCreateControl()
+        {
+            base.OnCreateControl();
+            bottomStrip.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var bg = Parent != null ? Parent.BackColor : Theme.Surface;
+                g.Clear(bg);
+                var r = new Rectangle(-1, -Radius * 2, bottomStrip.Width + 1, Radius * 3 - 1);
+                using (var path = Theme.Rounded(r, Radius))
+                {
+                    using (var b = new SolidBrush(Theme.Window)) g.FillPath(b, path);
+                    using (var p = new Pen(cardBorder)) g.DrawPath(p, path);
+                }
+            };
+        }
+
+        internal Color CardBorder { get { return cardBorder; } }
+
+        /// <summary>Caption: colored, rounded top, with a document / folder outline icon.</summary>
         private sealed class CaptionRenderer : ToolStripProfessionalRenderer
         {
-            private readonly Color accent;
-            public CaptionRenderer(Color accent) : base(new LightColors()) { this.accent = accent; RoundedEdges = false; }
+            private readonly ResultPanel owner;
+            private readonly bool folder;
+            public CaptionRenderer(ResultPanel owner, bool folder) : base(new LightColors()) { this.owner = owner; this.folder = folder; RoundedEdges = false; }
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
             {
-                using (var b = new SolidBrush(e.ToolStrip.BackColor)) e.Graphics.FillRectangle(b, e.AffectedBounds);
-                using (var b = new SolidBrush(accent)) e.Graphics.FillRectangle(b, 0, 6, 3, e.ToolStrip.Height - 12);
+                var g = e.Graphics;
+                var ts = e.ToolStrip;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var bg = owner.Parent != null ? owner.Parent.BackColor : Theme.Surface;
+                using (var b = new SolidBrush(bg)) g.FillRectangle(b, 0, 0, ts.Width, ts.Height);
+                var r = new Rectangle(-1, 0, ts.Width + 1, ts.Height + Radius * 2);
+                using (var path = Theme.Rounded(r, Radius))
+                {
+                    using (var b = new SolidBrush(ts.BackColor)) g.FillPath(b, path);
+                    using (var p = new Pen(owner.CardBorder)) g.DrawPath(p, path);
+                }
+                using (var p = new Pen(owner.CardBorder)) g.DrawLine(p, 0, ts.Height - 1, ts.Width, ts.Height - 1);
+                var ir = new Rectangle(13, (ts.Height - 20) / 2, 20, 20);
+                var ic = Color.FromArgb(55, 65, 81);
+                if (folder) FileIcons.DrawCaptionFolder(g, ir, ic); else FileIcons.DrawCaptionDoc(g, ir, ic);
             }
-            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
-            {
-                using (var p = new Pen(Theme.BorderLight)) e.Graphics.DrawLine(p, 0, e.ToolStrip.Height - 1, e.ToolStrip.Width, e.ToolStrip.Height - 1);
-            }
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
         }
 
         private void BuildSortMenu(ToolStripDropDownMenu menu)
@@ -261,34 +324,16 @@ namespace FileFinder231
 
         // ------------------------------------------------------------------ painting
 
-        // 문서종류 colors: (soft background, strong text)
-        private static readonly Dictionary<string, Color[]> TypeColors = new Dictionary<string, Color[]>
+        private Color[] RowTypeColors(int row)
         {
-            { "PowerPoint", new[] { Color.FromArgb(254, 232, 222), Color.FromArgb(196, 67, 21) } },
-            { "Excel",      new[] { Color.FromArgb(220, 242, 228), Color.FromArgb(21, 115, 62) } },
-            { "CSV",        new[] { Color.FromArgb(234, 246, 220), Color.FromArgb(77, 124, 15) } },
-            { "Word",       new[] { Color.FromArgb(222, 233, 252), Color.FromArgb(30, 78, 170) } },
-            { "한글",       new[] { Color.FromArgb(216, 242, 246), Color.FromArgb(8, 120, 145) } },
-            { "PDF",        new[] { Color.FromArgb(253, 224, 224), Color.FromArgb(200, 32, 32) } },
-            { "텍스트",     new[] { Color.FromArgb(238, 239, 242), Color.FromArgb(75, 85, 99) } },
-            { "메일",       new[] { Color.FromArgb(254, 243, 205), Color.FromArgb(146, 100, 6) } },
-            { "이미지",     new[] { Color.FromArgb(238, 228, 250), Color.FromArgb(109, 40, 217) } },
-            { "압축",       new[] { Color.FromArgb(243, 233, 218), Color.FromArgb(133, 77, 14) } },
-            { "실행 파일",  new[] { Color.FromArgb(228, 230, 238), Color.FromArgb(55, 65, 81) } },
-            { "바로가기",   new[] { Color.FromArgb(238, 239, 242), Color.FromArgb(100, 100, 110) } },
-            { "동영상",     new[] { Color.FromArgb(252, 228, 240), Color.FromArgb(190, 24, 93) } },
-            { "음악",       new[] { Color.FromArgb(252, 234, 246), Color.FromArgb(162, 28, 175) } },
-            { "CAD",        new[] { Color.FromArgb(226, 230, 250), Color.FromArgb(55, 48, 163) } },
-            { "웹 문서",    new[] { Color.FromArgb(224, 242, 254), Color.FromArgb(3, 105, 161) } },
-            { "설정/데이터", new[] { Color.FromArgb(236, 242, 230), Color.FromArgb(77, 99, 52) } },
-        };
+            if (paths == null || row < 0 || row >= items.Length) return FileIcons.Other;
+            return FileIcons.ColorsFor(DocTypes.Category(paths.Name(items[row])));
+        }
 
         private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
             if (e.ColumnIndex < 0 || e.RowIndex < 0 || roles[e.ColumnIndex] != 3) return;
-            var label = e.Value as string;
-            Color[] c;
-            if (label == null || !TypeColors.TryGetValue(label, out c)) return;
+            var c = RowTypeColors(e.RowIndex);
             if (typeMode == TYPE_CELL)
             {
                 e.CellStyle.BackColor = c[0];
@@ -305,6 +350,28 @@ namespace FileFinder231
             }
         }
 
+        private static void DrawSortMark(Graphics g, int x, int cy, SortOrder dir, Color accent)
+        {
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (dir == SortOrder.None)
+            {
+                using (var p = new Pen(Theme.TextMuted, 1.3f))
+                {
+                    g.DrawLines(p, new[] { new PointF(x, cy - 2), new PointF(x + 3, cy - 5), new PointF(x + 6, cy - 2) });
+                    g.DrawLines(p, new[] { new PointF(x, cy + 2), new PointF(x + 3, cy + 5), new PointF(x + 6, cy + 2) });
+                }
+            }
+            else
+            {
+                var pts = dir == SortOrder.Ascending
+                    ? new[] { new PointF(x - 1, cy + 3), new PointF(x + 7, cy + 3), new PointF(x + 3, cy - 3) }
+                    : new[] { new PointF(x - 1, cy - 3), new PointF(x + 7, cy - 3), new PointF(x + 3, cy + 3) };
+                using (var b = new SolidBrush(accent)) g.FillPolygon(b, pts);
+            }
+            g.SmoothingMode = old;
+        }
+
         private void Grid_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
         {
             var g = e.Graphics;
@@ -312,25 +379,33 @@ namespace FileFinder231
             {
                 var r = e.CellBounds;
                 using (var b = new SolidBrush(headerBg)) g.FillRectangle(b, r);
-                using (var b = new SolidBrush(accent)) g.FillRectangle(b, r.X, r.Bottom - 2, r.Width, 2);
+                using (var p = new Pen(cardBorder)) g.DrawLine(p, r.X, r.Bottom - 1, r.Right, r.Bottom - 1);
                 if (e.ColumnIndex < grid.Columns.Count - 1)
-                    using (var p = new Pen(Theme.Blend(headerBg, Theme.TextMuted, 0.25))) g.DrawLine(p, r.Right - 1, r.Y + 8, r.Right - 1, r.Bottom - 9);
+                    using (var p = new Pen(Theme.Blend(headerBg, Theme.TextMuted, 0.22))) g.DrawLine(p, r.Right - 1, r.Y + 9, r.Right - 1, r.Bottom - 10);
                 bool center = roles[e.ColumnIndex] == 2 || roles[e.ColumnIndex] == 3;
-                var tr = new Rectangle(r.X + 10, r.Y, r.Width - 26, r.Height - 2);
-                TextRenderer.DrawText(g, grid.Columns[e.ColumnIndex].HeaderText, Theme.Bold, tr, Theme.Text,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
-                    (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
-                var dir = grid.Columns[e.ColumnIndex].HeaderCell.SortGlyphDirection;
-                if (dir != SortOrder.None)
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    int cx = r.Right - 14, cy = r.Y + (r.Height - 2) / 2;
-                    var pts = dir == SortOrder.Ascending
-                        ? new[] { new PointF(cx - 4, cy + 2), new PointF(cx + 4, cy + 2), new PointF(cx, cy - 3) }
-                        : new[] { new PointF(cx - 4, cy - 2), new PointF(cx + 4, cy - 2), new PointF(cx, cy + 3) };
-                    using (var b = new SolidBrush(accent)) g.FillPolygon(b, pts);
-                    g.SmoothingMode = SmoothingMode.Default;
-                }
+                string text = grid.Columns[e.ColumnIndex].HeaderText;
+                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
+                int tw = Math.Min(TextRenderer.MeasureText(text, Theme.Bold, Size.Empty, flags).Width, Math.Max(10, r.Width - 34));
+                int groupW = tw + 6 + 8;
+                int x0 = center ? r.X + Math.Max(8, (r.Width - groupW) / 2) : r.X + 12;
+                TextRenderer.DrawText(g, text, Theme.Bold, new Rectangle(x0, r.Y, tw, r.Height - 1), Theme.Text, flags);
+                DrawSortMark(g, x0 + tw + 6, r.Y + (r.Height - 1) / 2, grid.Columns[e.ColumnIndex].HeaderCell.SortGlyphDirection, accent);
+                e.Handled = true;
+                return;
+            }
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && roles[e.ColumnIndex] == 0)
+            {
+                // name cell with a file-type / folder icon on the left
+                bool sel = (e.State & DataGridViewElementStates.Selected) != 0;
+                e.PaintBackground(e.CellBounds, sel);
+                var r = e.CellBounds;
+                var ir = new Rectangle(r.X + 8, r.Y + (r.Height - 16) / 2, 16, 16);
+                if (isFolder) FileIcons.DrawFolder(g, ir);
+                else FileIcons.DrawFile(g, ir, DocTypes.Category(e.FormattedValue as string));
+                var tr = new Rectangle(r.X + 30, r.Y, r.Width - 34, r.Height - 1);
+                TextRenderer.DrawText(g, e.FormattedValue as string, e.CellStyle.Font, tr, sel ? Theme.SelectionText : Theme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.Left);
+                using (var p = new Pen(grid.GridColor)) g.DrawLine(p, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1);
                 e.Handled = true;
                 return;
             }
@@ -339,15 +414,14 @@ namespace FileFinder231
                 bool sel = (e.State & DataGridViewElementStates.Selected) != 0;
                 e.PaintBackground(e.CellBounds, sel);
                 var label = e.FormattedValue as string;
-                Color[] c;
                 if (!string.IsNullOrEmpty(label))
                 {
-                    if (!TypeColors.TryGetValue(label, out c)) c = new[] { Theme.BorderLight, Theme.TextMuted };
+                    var c = RowTypeColors(e.RowIndex);
                     var sz = TextRenderer.MeasureText(label, Theme.SmallBold);
-                    int w = Math.Min(e.CellBounds.Width - 8, sz.Width + 10), h = Math.Min(e.CellBounds.Height - 5, sz.Height + 2);
+                    int w = Math.Min(e.CellBounds.Width - 10, Math.Max(sz.Width + 16, 52)), h = Math.Min(e.CellBounds.Height - 5, sz.Height + 3);
                     var br = new Rectangle(e.CellBounds.X + (e.CellBounds.Width - w) / 2, e.CellBounds.Y + (e.CellBounds.Height - h) / 2, w, h);
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var path = Theme.Rounded(br, Math.Max(2, h / 2 - 1)))
+                    using (var path = Theme.Rounded(br, Math.Max(2, h / 2)))
                     using (var b = new SolidBrush(c[0])) g.FillPath(b, path);
                     g.SmoothingMode = SmoothingMode.Default;
                     TextRenderer.DrawText(g, label, Theme.SmallBold, br, c[1],
@@ -446,7 +520,7 @@ namespace FileFinder231
             {
                 case 0: e.Value = paths.Name(it); break;
                 case 1: e.Value = paths.Location(it); break;
-                case 3: e.Value = DocTypes.Of(paths.Name(it)); break;
+                case 3: e.Value = DocTypes.ExtLabel(paths.Name(it)); break;
                 default: e.Value = FormatTime(paths.Time(it)); break;
             }
         }
