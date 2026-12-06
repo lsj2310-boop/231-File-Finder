@@ -13,7 +13,7 @@ namespace FileFinder231
     {
         public const string AppName = "231 File Finder";
         public const string Author = "Lee Sang Il";
-        public const string Version = "1.3";
+        public const string Version = "1.4";
 
         private readonly Settings cfg;
         private readonly Indexer indexer = new Indexer();

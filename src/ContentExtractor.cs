@@ -34,6 +34,7 @@ namespace FileFinder231
 
         private static Stream OpenShared(string path)
         {
+            path = NetDrives.Resolve(path);
             return new FileStream(path.Length >= 240 ? Native.LongPath(path) : path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, 1 << 16);
         }

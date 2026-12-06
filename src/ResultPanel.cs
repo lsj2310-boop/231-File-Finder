@@ -406,13 +406,14 @@ namespace FileFinder231
             if (paths == null) return;
             string full = paths.Full(it);
             if (full == null) return;
+            full = NetDrives.Resolve(full);   // Z:\... -> \\server\share\... when running as administrator
             try
             {
                 if (mode == 1)
                 {
                     if (!File.Exists(full) && !Directory.Exists(full))
                     {
-                        string loc = paths.Location(it);
+                        string loc = NetDrives.Resolve(paths.Location(it));
                         if (Directory.Exists(loc)) Process.Start("explorer.exe", "\"" + loc + "\"");
                         else Warn(full);
                         return;

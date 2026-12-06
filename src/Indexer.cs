@@ -27,6 +27,7 @@ namespace FileFinder231
         private readonly Dictionary<string, DateTime> dirty = new Dictionary<string, DateTime>();
         private readonly HashSet<string> building = new HashSet<string>();
         private System.Threading.Timer maintTimer;
+        private readonly Dictionary<string, KeyValuePair<SourceDef, DateTime>> failed = new Dictionary<string, KeyValuePair<SourceDef, DateTime>>();
         private Settings cfg;
         private volatile bool stopping;
 
@@ -203,10 +204,15 @@ namespace FileFinder231
                             s.Dead = true;
                             sources.Remove(s);
                             StopWatcher(s.Key);
+                            SetStatus(s.Key, null);
                         }
                     }
                 }
                 finally { Lock.ExitWriteLock(); }
+
+                lock (failed)
+                    foreach (var k in failed.Keys.ToList())
+                        if (!wantKeys.Contains(k)) { failed.Remove(k); SetStatus(k, null); }
 
                 foreach (var def in want)
                 {
@@ -257,9 +263,18 @@ namespace FileFinder231
             }
             catch (Exception ex)
             {
-                SetStatus(key, def.Root + " 인덱스 실패: " + ex.Message);
-                Thread.Sleep(8000);
-                SetStatus(key, null);
+                if (def.Kind == IndexSource.KIND_FOLDER)
+                {
+                    // keep the message visible and retry later (network drives can come online later)
+                    SetStatus(key, ex.Message.StartsWith(def.Root) ? ex.Message : def.Root + " 인덱스 실패: " + ex.Message);
+                    lock (failed) failed[key] = new KeyValuePair<SourceDef, DateTime>(def, DateTime.Now.AddSeconds(60));
+                }
+                else
+                {
+                    SetStatus(key, def.Root + " 인덱스 실패: " + ex.Message);
+                    Thread.Sleep(8000);
+                    SetStatus(key, null);
+                }
             }
             finally
             {
@@ -482,6 +497,7 @@ namespace FileFinder231
             if (stopping) return;
             AddOrReplace(src);
             SetStatus(key, null);
+            lock (failed) failed.Remove(key);
             StartWatcher(src);
         }
 
@@ -492,8 +508,10 @@ namespace FileFinder231
             src.Names[0] = root; src.Parent[0] = -1; src.Flags[0] = IndexSource.F_USE | IndexSource.F_DIR;
             src.MTime[0] = Native.GetLastWriteTime(root);
             int count = 1;
+            string scanRoot = NetDrives.Resolve(root);
             var stack = new Stack<KeyValuePair<string, int>>();
-            stack.Push(new KeyValuePair<string, int>(root, 0));
+            stack.Push(new KeyValuePair<string, int>(scanRoot, 0));
+            bool first = true;
             int lastReport = 0;
             while (stack.Count > 0 && !stopping)
             {
@@ -501,7 +519,18 @@ namespace FileFinder231
                 string pattern = IndexSource.Combine(cur.Key, "*");
                 Native.WIN32_FIND_DATA fd;
                 IntPtr h = Native.FindFirstFileEx(Native.LongPath(pattern), Native.FindExInfoBasic, out fd, 0, IntPtr.Zero, Native.FIND_FIRST_EX_LARGE_FETCH);
-                if (h == Native.INVALID_HANDLE_VALUE) continue;
+                if (h == Native.INVALID_HANDLE_VALUE)
+                {
+                    if (first)
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        if (err != 2 && err != 18)   // not "no files" — the location itself is unreachable
+                            throw new IOException(AccessMessage(root, err));
+                    }
+                    first = false;
+                    continue;
+                }
+                first = false;
                 try
                 {
                     do
@@ -528,13 +557,21 @@ namespace FileFinder231
             return src;
         }
 
+        private static string AccessMessage(string root, int err)
+        {
+            string why = err == 5 ? "접근 거부" : err == 3 || err == 53 || err == 67 || err == 64 ? "경로를 찾을 수 없음/네트워크 연결 안 됨" :
+                         err == 1326 || err == 86 ? "네트워크 로그인 필요" : "오류 " + err;
+            string hint = NetDrives.IsNetworkPath(root) || root.StartsWith(@"\\") ? " — 탐색기에서 드라이브를 한 번 열어 연결을 확인하세요" : "";
+            return root + " 에 접근할 수 없습니다 (" + why + ")" + hint;
+        }
+
         private void StartWatcher(IndexSource src)
         {
             if (!cfg.GetBool("WatchFolders", true)) return;
             string key = src.Key;
             try
             {
-                var w = new FileSystemWatcher(src.Root)
+                var w = new FileSystemWatcher(NetDrives.Resolve(src.Root))
                 {
                     IncludeSubdirectories = true,
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
@@ -609,6 +646,19 @@ namespace FileFinder231
                         catch { }
                         finally { lock (building) building.Remove(src.Key); }
                     }) { IsBackground = true, Name = "Rescan" }.Start();
+                }
+                List<SourceDef> retry = new List<SourceDef>();
+                lock (failed)
+                {
+                    foreach (var kv in failed.ToList())
+                        if (now >= kv.Value.Value) { retry.Add(kv.Value.Key); failed.Remove(kv.Key); }
+                }
+                var wanted = new HashSet<string>(DesiredSources(cfg).Select(d => d.Key));
+                foreach (var d in retry)
+                {
+                    if (!wanted.Contains(d.Key)) { SetStatus(d.Key, null); continue; }
+                    var def = d;
+                    new Thread(() => BuildSource(def, null)) { IsBackground = true, Name = "Retry " + def.Root }.Start();
                 }
                 if (saveDue != DateTime.MinValue && now >= saveDue)
                 {

@@ -164,7 +164,8 @@ namespace FileFinder231
                     if (Cancel) { state.Stop(); return; }
                     try
                     {
-                        var fi = new FileInfo(kv.Value.Length >= 240 ? Native.LongPath(kv.Value) : kv.Value);
+                        string real = NetDrives.Resolve(kv.Value);
+                        var fi = new FileInfo(real.Length >= 240 ? Native.LongPath(real) : real);
                         if (!fi.Exists || fi.Length > q.MaxBytes) { Interlocked.Increment(ref Unreadable); return; }
                         string text = ContentExtractor.Extract(kv.Value, q.MaxBytes);
                         if (text == null) { Interlocked.Increment(ref Unreadable); return; }

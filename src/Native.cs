@@ -90,6 +90,7 @@ namespace FileFinder231
 
         public static long GetLastWriteTime(string path)
         {
+            path = NetDrives.Resolve(path);
             WIN32_FILE_ATTRIBUTE_DATA d;
             if (GetFileAttributesEx(path.Length >= 240 ? LongPath(path) : path, 0, out d)) return d.ftLastWriteTime;
             return 0;

@@ -100,7 +100,12 @@ namespace FileFinder231
             var rem = new Button { Text = "제거", Location = new Point(492, 70), Size = new Size(85, 28) };
             add.Click += (s, e) => AddFolder(folderList);
             rem.Click += (s, e) => { if (folderList.SelectedIndex >= 0) folderList.Items.RemoveAt(folderList.SelectedIndex); };
-            p.Controls.Add(add); p.Controls.Add(rem);
+            var net = new Button { Text = "네트워크...", Location = new Point(492, 110), Size = new Size(85, 28) };
+            new ToolTip().SetToolTip(net, "연결된 네트워크 드라이브(Z: 등) 추가");
+            net.Click += (s, e) => ShowNetMenu(net);
+            var typed = new Button { Text = "경로 입력...", Location = new Point(492, 144), Size = new Size(85, 28) };
+            typed.Click += (s, e) => AddTyped();
+            p.Controls.Add(add); p.Controls.Add(rem); p.Controls.Add(net); p.Controls.Add(typed);
             watch.Text = "폴더 변경 실시간 감시 (변경되면 자동으로 다시 스캔)";
             watch.Checked = cfg.GetBool("WatchFolders", true);
             watch.Location = new Point(12, 258); watch.AutoSize = true;
@@ -109,8 +114,49 @@ namespace FileFinder231
             rescan.Location = new Point(250, 287); rescan.Width = 80; rescan.Minimum = 0; rescan.Maximum = 1440;
             rescan.Value = Math.Max(0, Math.Min(1440, cfg.GetInt("RescanMinutes", 60)));
             p.Controls.Add(rescan);
-            p.Controls.Add(Note("NTFS 드라이브 안의 폴더는 이미 드라이브 전체가 인덱싱되므로 따로 추가하지 않아도 됩니다.", 325, 40));
+            p.Controls.Add(Note("NTFS 드라이브 안의 폴더는 이미 드라이브 전체가 인덱싱되므로 따로 추가하지 않아도 됩니다.\n" +
+                "네트워크 드라이브(Z: 등)는 [네트워크...] 또는 [경로 입력...]으로 추가하세요.", 318, 50));
             return p;
+        }
+
+        private void AddPath(string path)
+        {
+            path = (path ?? "").Trim().Trim('"');
+            if (path.Length == 0) return;
+            if (path.Length == 2 && path[1] == ':') path += "\\";
+            if (path.Length > 3) path = path.TrimEnd('\\');
+            if (folderList.Items.Cast<string>().Any(x => x.Equals(path, StringComparison.OrdinalIgnoreCase))) return;
+            folderList.Items.Add(path);
+            folderList.SelectedItem = path;
+        }
+
+        private void ShowNetMenu(Control anchor)
+        {
+            var menu = new ContextMenuStrip();
+            var drives = NetDrives.List();
+            foreach (var d in drives)
+            {
+                string root = d.Key + "\\";
+                string label = d.Key + "\\" + (d.Value.Length > 0 ? "   (" + d.Value + ")" : "");
+                menu.Items.Add(label, null, (s, e) => AddPath(root));
+            }
+            if (drives.Count == 0) menu.Items.Add(new ToolStripMenuItem("연결된 네트워크 드라이브가 없습니다") { Enabled = false });
+            menu.Show(anchor, new Point(0, anchor.Height));
+        }
+
+        private void AddTyped()
+        {
+            using (var f = new Form { Text = "경로 입력", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                                      ClientSize = new Size(440, 110), MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font })
+            {
+                var lbl = new Label { Text = "인덱스할 경로 (예: Z:\\, Z:\\자료, \\\\server\\share):", Location = new Point(12, 12), AutoSize = true };
+                var tb = new TextBox { Location = new Point(12, 36), Width = 414 };
+                var ok = new Button { Text = "추가", DialogResult = DialogResult.OK, Location = new Point(250, 72), Size = new Size(85, 28) };
+                var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Location = new Point(341, 72), Size = new Size(85, 28) };
+                f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                if (f.ShowDialog(this) == DialogResult.OK) AddPath(tb.Text);
+            }
         }
 
         private void AddFolder(ListBox list)
@@ -177,6 +223,20 @@ namespace FileFinder231
             runAdmin.Checked = cfg.GetBool("RunAsAdmin", true);
             runAdmin.Location = new Point(12, 16); runAdmin.AutoSize = true;
             p.Controls.Add(runAdmin);
+            if (Indexer.IsAdmin && !NetDrives.LinkedConnectionsEnabled())
+            {
+                var link = new Button { Text = "관리자 모드에서도 네트워크 드라이브 문자(Z: 등) 보이게 설정...", Location = new Point(12, 290), Size = new Size(420, 30) };
+                link.Click += (s, e) =>
+                {
+                    if (MessageBox.Show(this,
+                        "Windows 설정(EnableLinkedConnections)을 켜서, 관리자 권한 프로그램에서도 연결된 네트워크 드라이브 문자가 보이게 합니다.\n" +
+                        "231 File Finder는 이 설정 없이도 저장된 네트워크 드라이브를 찾아 검색하지만, 임시로 연결한 드라이브까지 쓰려면 필요합니다.\n\n" +
+                        "적용하려면 PC를 다시 시작해야 합니다. 설정할까요?", "231 File Finder", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    try { NetDrives.EnableLinkedConnections(); link.Enabled = false; link.Text = "설정됨 — PC를 다시 시작하면 적용됩니다"; }
+                    catch (Exception ex) { MessageBox.Show(this, "설정하지 못했습니다: " + ex.Message, "231 File Finder"); }
+                };
+                p.Controls.Add(link);
+            }
             p.Controls.Add(Note("설정은 다음 위치에 저장되어 다음 실행 때도 그대로 유지됩니다:\n" + Settings.FilePath +
                 "\n\n인덱스 파일:\n" + Indexer.DbPath, 52, 110));
             p.Controls.Add(Note("231 File Finder  버전 " + MainForm.Version + "  ·  제작자: " + MainForm.Author, 330, 22));
