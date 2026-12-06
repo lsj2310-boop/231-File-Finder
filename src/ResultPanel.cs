@@ -113,6 +113,7 @@ namespace FileFinder231
             }
 
             grid.CellValueNeeded += Grid_CellValueNeeded;
+            grid.CellFormatting += Grid_CellFormatting;
             grid.CellToolTipTextNeeded += (s, e) =>
             {
                 if (snippets == null || e.RowIndex < 0 || e.RowIndex >= items.Length) return;
@@ -296,6 +297,44 @@ namespace FileFinder231
                 case 3: e.Value = DocTypes.Of(paths.Name(it)); break;
                 default: e.Value = FormatTime(paths.Time(it)); break;
             }
+        }
+
+        // 문서종류 colors: (background, text)
+        private static readonly Dictionary<string, Color[]> TypeColors = new Dictionary<string, Color[]>
+        {
+            { "PowerPoint", new[] { Color.FromArgb(252, 222, 208), Color.FromArgb(184, 61, 20) } },
+            { "Excel",      new[] { Color.FromArgb(214, 239, 222), Color.FromArgb(24, 110, 60) } },
+            { "CSV",        new[] { Color.FromArgb(232, 245, 214), Color.FromArgb(80, 120, 30) } },
+            { "Word",       new[] { Color.FromArgb(214, 227, 248), Color.FromArgb(35, 80, 160) } },
+            { "한글",       new[] { Color.FromArgb(208, 240, 246), Color.FromArgb(0, 120, 150) } },
+            { "PDF",        new[] { Color.FromArgb(250, 214, 214), Color.FromArgb(200, 30, 30) } },
+            { "텍스트",     new[] { Color.FromArgb(236, 236, 236), Color.FromArgb(70, 70, 70) } },
+            { "메일",       new[] { Color.FromArgb(255, 241, 200), Color.FromArgb(150, 110, 0) } },
+            { "이미지",     new[] { Color.FromArgb(234, 222, 246), Color.FromArgb(110, 60, 160) } },
+            { "압축",       new[] { Color.FromArgb(240, 228, 206), Color.FromArgb(130, 90, 40) } },
+            { "실행 파일",  new[] { Color.FromArgb(222, 222, 230), Color.FromArgb(50, 50, 80) } },
+            { "바로가기",   new[] { Color.FromArgb(230, 230, 230), Color.FromArgb(90, 90, 90) } },
+            { "동영상",     new[] { Color.FromArgb(250, 220, 236), Color.FromArgb(170, 40, 110) } },
+            { "음악",       new[] { Color.FromArgb(250, 228, 242), Color.FromArgb(160, 60, 130) } },
+            { "CAD",        new[] { Color.FromArgb(220, 224, 246), Color.FromArgb(60, 60, 150) } },
+            { "웹 문서",    new[] { Color.FromArgb(220, 240, 250), Color.FromArgb(30, 100, 150) } },
+            { "설정/데이터", new[] { Color.FromArgb(236, 240, 228), Color.FromArgb(90, 100, 70) } },
+        };
+
+        private Font typeFont;
+
+        private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex < 0 || roles[e.ColumnIndex] != 3) return;
+            var label = e.Value as string;
+            Color[] c;
+            if (label == null || !TypeColors.TryGetValue(label, out c)) return;
+            if (typeFont == null) typeFont = new Font(grid.DefaultCellStyle.Font, FontStyle.Bold);
+            e.CellStyle.BackColor = c[0];
+            e.CellStyle.ForeColor = c[1];
+            e.CellStyle.SelectionBackColor = Blend(c[0], c[1], 0.25);
+            e.CellStyle.SelectionForeColor = Color.Black;
+            e.CellStyle.Font = typeFont;
         }
 
         public static string FormatTime(long ft)

@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Lee Sang Il")]
 [assembly: AssemblyProduct("231 File Finder")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Lee Sang Il")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace FileFinder231
 {
