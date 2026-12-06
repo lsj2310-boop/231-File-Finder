@@ -115,7 +115,8 @@ namespace FileFinder231
         public volatile bool Finished;
         public string Error;
 
-        public void Run(Indexer idx, ContentQuery q, bool excludeHidden, List<string> excludeFolders)
+        /// <summary>candidates: returns the files to examine (from the built-in index or from Everything).</summary>
+        public void Run(Func<SearchOptions, Func<bool>, SearchResult> candidates, ContentQuery q, bool excludeHidden, List<string> excludeFolders)
         {
             try
             {
@@ -130,7 +131,7 @@ namespace FileFinder231
                     ExcludeSystem = excludeHidden,
                     ExcludeFolders = excludeFolders ?? new List<string>()
                 };
-                var res = SearchEngine.Run(idx, o, () => Cancel);
+                var res = candidates(o, () => Cancel);
                 if (res == null) return;
                 if (res.Error != null) { Error = res.Error; return; }
                 Paths = res.Paths;

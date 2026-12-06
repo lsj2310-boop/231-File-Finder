@@ -35,7 +35,7 @@ namespace FileFinder231
         {
             this.cfg = cfg;
             Text = "고급 검색 - 파일 내용 검색";
-            Font = new Font("맑은 고딕", 9f);
+            Theme.StyleDialog(this);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false;
@@ -74,7 +74,7 @@ namespace FileFinder231
             Controls.Add(new Label { Text = "검색 위치 (선택, 비우면 인덱스된 전체):", Location = new Point(14, y), AutoSize = true });
             y += 22;
             folderBox.Location = new Point(14, y); folderBox.Width = 440; folderBox.Text = cfg.Get("AdvFolder", "");
-            var browse = new Button { Text = "찾아보기...", Location = new Point(460, y - 1), Size = new Size(84, 25) };
+            var browse = Theme.MakeButton("찾아보기...", false); browse.Location = new Point(460, y - 2); browse.Size = new Size(84, 27);
             browse.Click += (s, e) =>
             {
                 using (var dlg = new FolderBrowserDialog { Description = "내용을 검색할 폴더를 선택하세요", ShowNewFolderButton = false })
@@ -121,8 +121,8 @@ namespace FileFinder231
             maxMb.Value = Math.Max(1, Math.Min(2000, cfg.GetInt("AdvMaxMb", 50)));
             Controls.Add(maxMb);
 
-            var ok = new Button { Text = "검색 시작", Location = new Point(360, 388), Size = new Size(90, 30) };
-            var cancel = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, Location = new Point(456, 388), Size = new Size(88, 30) };
+            var ok = Theme.MakeButton("검색 시작", true); ok.Location = new Point(360, 386); ok.Size = new Size(90, 32);
+            var cancel = Theme.MakeButton("닫기", false); cancel.DialogResult = DialogResult.Cancel; cancel.Location = new Point(456, 386); cancel.Size = new Size(88, 32);
             ok.Click += Ok_Click;
             Controls.Add(ok); Controls.Add(cancel);
             AcceptButton = ok; CancelButton = cancel;

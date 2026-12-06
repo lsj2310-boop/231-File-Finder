@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Lee Sang Il")]
 [assembly: AssemblyProduct("231 File Finder")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Lee Sang Il")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace FileFinder231
 {
@@ -29,7 +29,10 @@ namespace FileFinder231
 
             var cfg = Settings.Load();
             bool noElevate = args.Any(a => a.Equals("/noadmin", StringComparison.OrdinalIgnoreCase) || a.Equals("/elevated", StringComparison.OrdinalIgnoreCase));
-            if (!Indexer.IsAdmin && !noElevate && cfg.GetBool("RunAsAdmin", true))
+            // With Everything as the engine no administrator rights are needed (and network drives stay visible).
+            string engine = cfg.Get("Engine", "auto");
+            bool everything = engine == "everything" || (engine == "auto" && Everything.Available);
+            if (!everything && !Indexer.IsAdmin && !noElevate && cfg.GetBool("RunAsAdmin", true))
             {
                 if (StartElevated()) return;   // the elevated copy takes over
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -9,51 +10,75 @@ using System.Windows.Forms;
 
 namespace FileFinder231
 {
-    /// <summary>One result table (documents = yellow, folders = blue). Works independently: own sort, scroll, selection.</summary>
+    /// <summary>One result table (documents = amber, folders = blue). Works independently: own sort, scroll, selection.</summary>
     internal sealed class ResultPanel : UserControl
     {
+        public const int TYPE_TEXT = 0, TYPE_CELL = 1, TYPE_BADGE = 2;
+
         private readonly DataGridView grid = new DataGridView();
         private readonly ToolStrip bar = new ToolStrip();
         private readonly ToolStripLabel title = new ToolStripLabel();
+        private readonly ToolStripLabel count = new ToolStripLabel();
         private readonly ToolStripDropDownButton sortBtn = new ToolStripDropDownButton();
         private readonly ContextMenuStrip headerMenu = new ContextMenuStrip();
         private readonly ContextMenuStrip rowMenu = new ContextMenuStrip();
         private readonly string kind;
         private readonly bool isFolder;
+        private readonly Color accent, headerBg;
         private long[] raw = new long[0];
         private long[] items = new long[0];
         private PathCache paths;
         private SortMode sort;
-        private readonly int[] roles;   // per column: 0 name, 1 location, 2 date, 3 type
         private int sortSeq;
         private Dictionary<long, string> snippets;
+        private readonly int[] roles;   // per column: 0 name, 1 location, 2 date, 3 type
+        private int total = -1;
+        private int typeMode;
 
         public event Action SortChanged;
         public event Action<string> Message;
 
         public SortMode Sort { get { return sort; } }
         public int ItemCount { get { return items.Length; } }
+        /// <summary>True when the engine returned only part of all matches (server-side limit).</summary>
+        public bool Truncated { get { return total > raw.Length; } }
+        public int TypeMode { get { return typeMode; } set { typeMode = value; grid.Invalidate(); } }
 
-        public ResultPanel(string kind, string[] headers, int[] roles, float[] weights, Color headerColor, bool isFolder, SortMode initialSort)
+        public ResultPanel(string kind, string[] headers, int[] roles, float[] weights, Color accent, Color headerBg, Color captionBg,
+                           bool isFolder, SortMode initialSort)
         {
             this.kind = kind;
             this.isFolder = isFolder;
             this.roles = roles;
+            this.accent = accent;
+            this.headerBg = headerBg;
             sort = initialSort;
             if (SortModes.Column(sort) == 3 && !roles.Contains(3)) sort = SortMode.DateDesc;
             Dock = DockStyle.Fill;
+            BackColor = Theme.Border;
+            Padding = new Padding(1);
 
             // caption bar
             bar.GripStyle = ToolStripGripStyle.Hidden;
-            bar.RenderMode = ToolStripRenderMode.System;
-            bar.BackColor = Blend(headerColor, Color.White, 0.55);
-            bar.Padding = new Padding(4, 1, 4, 1);
-            title.Font = new Font(Font, FontStyle.Bold);
+            bar.Renderer = new CaptionRenderer(accent);
+            bar.BackColor = captionBg;
+            bar.Padding = new Padding(10, 3, 6, 3);
+            bar.AutoSize = false;
+            bar.Height = 30;
+            bar.Dock = DockStyle.Top;
+            title.Font = new Font(Theme.FontName, 9.5f, FontStyle.Bold);
+            title.ForeColor = Theme.Text;
+            count.Font = Theme.Normal;
+            count.ForeColor = Theme.TextMuted;
             sortBtn.Alignment = ToolStripItemAlignment.Right;
             sortBtn.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            sortBtn.ForeColor = Theme.Blend(accent, Color.Black, 0.25);
+            sortBtn.Font = Theme.Normal;
             sortBtn.ToolTipText = "정렬 방식 선택 (선택한 방식은 저장됩니다)";
             BuildSortMenu(sortBtn.DropDown as ToolStripDropDownMenu);
+            sortBtn.DropDown.Renderer = new LightRenderer();
             bar.Items.Add(title);
+            bar.Items.Add(count);
             bar.Items.Add(sortBtn);
 
             // grid
@@ -69,34 +94,38 @@ namespace FileFinder231
             grid.RowHeadersVisible = false;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             grid.MultiSelect = true;
-            grid.BackgroundColor = Color.White;
-            grid.BorderStyle = BorderStyle.FixedSingle;
-            grid.GridColor = Color.FromArgb(160, 160, 160);
-            grid.CellBorderStyle = DataGridViewCellBorderStyle.Single;
+            grid.BackgroundColor = Theme.Window;
+            grid.BorderStyle = BorderStyle.None;
+            grid.GridColor = Theme.BorderLight;
+            grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             grid.EnableHeadersVisualStyles = false;
-            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            grid.ColumnHeadersHeight = 28;
+            grid.ColumnHeadersHeight = 30;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             grid.ScrollBars = ScrollBars.Vertical;
             grid.StandardTab = true;
             grid.ShowCellToolTips = true;
             var hs = grid.ColumnHeadersDefaultCellStyle;
-            hs.BackColor = headerColor;
-            hs.ForeColor = Color.Black;
-            hs.SelectionBackColor = headerColor;
-            hs.SelectionForeColor = Color.Black;
-            hs.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            hs.Font = new Font("맑은 고딕", 9f, FontStyle.Bold);
-            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(204, 228, 247);
-            grid.DefaultCellStyle.SelectionForeColor = Color.Black;
-            grid.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
-            grid.DefaultCellStyle.Font = new Font("맑은 고딕", 8.25f);
-            var cellFont = grid.DefaultCellStyle.Font;
-            grid.RowTemplate.Height = Math.Max(17, cellFont.Height + (Type.GetType("Mono.Runtime") != null ? 6 : 4));
-            int dateMin = Math.Max(TextRenderer.MeasureText("2026-12-31", cellFont).Width + 14, TextRenderer.MeasureText("수정날짜", hs.Font).Width + 26);
-            int typeMin = Math.Max(TextRenderer.MeasureText("PowerPoint", cellFont).Width,
-                                   TextRenderer.MeasureText("문서종류", hs.Font).Width + 18) + 10;
+            hs.BackColor = headerBg;
+            hs.ForeColor = Theme.Text;
+            hs.SelectionBackColor = headerBg;
+            hs.SelectionForeColor = Theme.Text;
+            hs.Font = Theme.Bold;
+            var cs = grid.DefaultCellStyle;
+            cs.Font = Theme.Small;
+            cs.ForeColor = Theme.Text;
+            cs.BackColor = Theme.Window;
+            cs.SelectionBackColor = Theme.Selection;
+            cs.SelectionForeColor = Theme.SelectionText;
+            cs.WrapMode = DataGridViewTriState.False;
+            cs.Padding = new Padding(4, 0, 2, 0);
+            grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.RowAlt;
+            var cellFont = cs.Font;
+            grid.RowTemplate.Height = Math.Max(18, cellFont.Height + (Type.GetType("Mono.Runtime") != null ? 7 : 6));
+            int dateMin = Math.Max(TextRenderer.MeasureText("2026-12-31", cellFont).Width + 18, TextRenderer.MeasureText("수정날짜", hs.Font).Width + 34);
+            int typeMin = Math.Max(TextRenderer.MeasureText("PowerPoint", Theme.SmallBold).Width + 22,
+                                   TextRenderer.MeasureText("문서종류", hs.Font).Width + 34);
 
             for (int i = 0; i < headers.Length; i++)
             {
@@ -109,11 +138,13 @@ namespace FileFinder231
                     MinimumWidth = roles[i] == 2 ? dateMin : roles[i] == 3 ? typeMin : 60
                 };
                 if (roles[i] == 2 || roles[i] == 3) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+                if (roles[i] == 1 || roles[i] == 2) c.DefaultCellStyle.ForeColor = Theme.TextMuted;
                 grid.Columns.Add(c);
             }
 
             grid.CellValueNeeded += Grid_CellValueNeeded;
             grid.CellFormatting += Grid_CellFormatting;
+            grid.CellPainting += Grid_CellPainting;
             grid.CellToolTipTextNeeded += (s, e) =>
             {
                 if (snippets == null || e.RowIndex < 0 || e.RowIndex >= items.Length) return;
@@ -125,13 +156,14 @@ namespace FileFinder231
             grid.KeyDown += Grid_KeyDown;
             grid.CellMouseDown += Grid_CellMouseDown;
 
-            // row menu
+            rowMenu.Renderer = new LightRenderer();
             rowMenu.Items.Add(isFolder ? "폴더 열기" : "열기", null, (s, e) => OpenSelected(0));
             rowMenu.Items.Add(isFolder ? "상위 폴더 열기 (위치)" : "문서 위치 열기", null, (s, e) => OpenSelected(1));
             rowMenu.Items.Add(new ToolStripSeparator());
             rowMenu.Items.Add("전체 경로 복사", null, (s, e) => CopySelected(true));
             rowMenu.Items.Add("이름 복사", null, (s, e) => CopySelected(false));
 
+            headerMenu.Renderer = new LightRenderer();
             BuildSortMenu(headerMenu);
 
             Controls.Add(grid);
@@ -140,9 +172,20 @@ namespace FileFinder231
             UpdateGlyphs();
         }
 
-        private static Color Blend(Color a, Color b, double t)
+        /// <summary>Caption: flat background with an accent bar on the left.</summary>
+        private sealed class CaptionRenderer : ToolStripProfessionalRenderer
         {
-            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+            private readonly Color accent;
+            public CaptionRenderer(Color accent) : base(new LightColors()) { this.accent = accent; RoundedEdges = false; }
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            {
+                using (var b = new SolidBrush(e.ToolStrip.BackColor)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+                using (var b = new SolidBrush(accent)) e.Graphics.FillRectangle(b, 0, 6, 3, e.ToolStrip.Height - 12);
+            }
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                using (var p = new Pen(Theme.BorderLight)) e.Graphics.DrawLine(p, 0, e.ToolStrip.Height - 1, e.ToolStrip.Width, e.ToolStrip.Height - 1);
+            }
         }
 
         private void BuildSortMenu(ToolStripDropDownMenu menu)
@@ -181,13 +224,21 @@ namespace FileFinder231
                 grid.Columns[i].HeaderCell.SortGlyphDirection = roles[i] == role
                     ? (SortModes.Ascending(sort) ? SortOrder.Ascending : SortOrder.Descending)
                     : SortOrder.None;
+            grid.Invalidate();
         }
 
         private void UpdateCaption()
         {
-            title.Text = kind + "  " + items.Length.ToString("N0") + "개";
+            title.Text = kind;
+            if (total > items.Length && items.Length > 0)
+                count.Text = items.Length.ToString("N0") + " / " + total.ToString("N0") + "개";
+            else
+                count.Text = items.Length.ToString("N0") + "개";
             sortBtn.Text = "정렬: " + SortModes.Short(sort);
         }
+
+        /// <summary>Total number of matches reported by the engine (may exceed the items shown).</summary>
+        public void SetTotal(int t) { total = t; UpdateCaption(); }
 
         private void Grid_ColumnHeaderMouseClick(object sender, DataGridViewCellMouseEventArgs e)
         {
@@ -208,14 +259,115 @@ namespace FileFinder231
             SetSort(next, true);
         }
 
+        // ------------------------------------------------------------------ painting
+
+        // 문서종류 colors: (soft background, strong text)
+        private static readonly Dictionary<string, Color[]> TypeColors = new Dictionary<string, Color[]>
+        {
+            { "PowerPoint", new[] { Color.FromArgb(254, 232, 222), Color.FromArgb(196, 67, 21) } },
+            { "Excel",      new[] { Color.FromArgb(220, 242, 228), Color.FromArgb(21, 115, 62) } },
+            { "CSV",        new[] { Color.FromArgb(234, 246, 220), Color.FromArgb(77, 124, 15) } },
+            { "Word",       new[] { Color.FromArgb(222, 233, 252), Color.FromArgb(30, 78, 170) } },
+            { "한글",       new[] { Color.FromArgb(216, 242, 246), Color.FromArgb(8, 120, 145) } },
+            { "PDF",        new[] { Color.FromArgb(253, 224, 224), Color.FromArgb(200, 32, 32) } },
+            { "텍스트",     new[] { Color.FromArgb(238, 239, 242), Color.FromArgb(75, 85, 99) } },
+            { "메일",       new[] { Color.FromArgb(254, 243, 205), Color.FromArgb(146, 100, 6) } },
+            { "이미지",     new[] { Color.FromArgb(238, 228, 250), Color.FromArgb(109, 40, 217) } },
+            { "압축",       new[] { Color.FromArgb(243, 233, 218), Color.FromArgb(133, 77, 14) } },
+            { "실행 파일",  new[] { Color.FromArgb(228, 230, 238), Color.FromArgb(55, 65, 81) } },
+            { "바로가기",   new[] { Color.FromArgb(238, 239, 242), Color.FromArgb(100, 100, 110) } },
+            { "동영상",     new[] { Color.FromArgb(252, 228, 240), Color.FromArgb(190, 24, 93) } },
+            { "음악",       new[] { Color.FromArgb(252, 234, 246), Color.FromArgb(162, 28, 175) } },
+            { "CAD",        new[] { Color.FromArgb(226, 230, 250), Color.FromArgb(55, 48, 163) } },
+            { "웹 문서",    new[] { Color.FromArgb(224, 242, 254), Color.FromArgb(3, 105, 161) } },
+            { "설정/데이터", new[] { Color.FromArgb(236, 242, 230), Color.FromArgb(77, 99, 52) } },
+        };
+
+        private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex < 0 || e.RowIndex < 0 || roles[e.ColumnIndex] != 3) return;
+            var label = e.Value as string;
+            Color[] c;
+            if (label == null || !TypeColors.TryGetValue(label, out c)) return;
+            if (typeMode == TYPE_CELL)
+            {
+                e.CellStyle.BackColor = c[0];
+                e.CellStyle.ForeColor = c[1];
+                e.CellStyle.SelectionBackColor = Theme.Blend(c[0], c[1], 0.18);
+                e.CellStyle.SelectionForeColor = c[1];
+                e.CellStyle.Font = Theme.SmallBold;
+            }
+            else if (typeMode == TYPE_TEXT)
+            {
+                e.CellStyle.ForeColor = c[1];
+                e.CellStyle.SelectionForeColor = c[1];
+                e.CellStyle.Font = Theme.SmallBold;
+            }
+        }
+
+        private void Grid_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            var g = e.Graphics;
+            if (e.RowIndex == -1 && e.ColumnIndex >= 0)
+            {
+                var r = e.CellBounds;
+                using (var b = new SolidBrush(headerBg)) g.FillRectangle(b, r);
+                using (var b = new SolidBrush(accent)) g.FillRectangle(b, r.X, r.Bottom - 2, r.Width, 2);
+                if (e.ColumnIndex < grid.Columns.Count - 1)
+                    using (var p = new Pen(Theme.Blend(headerBg, Theme.TextMuted, 0.25))) g.DrawLine(p, r.Right - 1, r.Y + 8, r.Right - 1, r.Bottom - 9);
+                bool center = roles[e.ColumnIndex] == 2 || roles[e.ColumnIndex] == 3;
+                var tr = new Rectangle(r.X + 10, r.Y, r.Width - 26, r.Height - 2);
+                TextRenderer.DrawText(g, grid.Columns[e.ColumnIndex].HeaderText, Theme.Bold, tr, Theme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                    (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
+                var dir = grid.Columns[e.ColumnIndex].HeaderCell.SortGlyphDirection;
+                if (dir != SortOrder.None)
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    int cx = r.Right - 14, cy = r.Y + (r.Height - 2) / 2;
+                    var pts = dir == SortOrder.Ascending
+                        ? new[] { new PointF(cx - 4, cy + 2), new PointF(cx + 4, cy + 2), new PointF(cx, cy - 3) }
+                        : new[] { new PointF(cx - 4, cy - 2), new PointF(cx + 4, cy - 2), new PointF(cx, cy + 3) };
+                    using (var b = new SolidBrush(accent)) g.FillPolygon(b, pts);
+                    g.SmoothingMode = SmoothingMode.Default;
+                }
+                e.Handled = true;
+                return;
+            }
+            if (typeMode == TYPE_BADGE && e.RowIndex >= 0 && e.ColumnIndex >= 0 && roles[e.ColumnIndex] == 3)
+            {
+                bool sel = (e.State & DataGridViewElementStates.Selected) != 0;
+                e.PaintBackground(e.CellBounds, sel);
+                var label = e.FormattedValue as string;
+                Color[] c;
+                if (!string.IsNullOrEmpty(label))
+                {
+                    if (!TypeColors.TryGetValue(label, out c)) c = new[] { Theme.BorderLight, Theme.TextMuted };
+                    var sz = TextRenderer.MeasureText(label, Theme.SmallBold);
+                    int w = Math.Min(e.CellBounds.Width - 8, sz.Width + 10), h = Math.Min(e.CellBounds.Height - 5, sz.Height + 2);
+                    var br = new Rectangle(e.CellBounds.X + (e.CellBounds.Width - w) / 2, e.CellBounds.Y + (e.CellBounds.Height - h) / 2, w, h);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var path = Theme.Rounded(br, Math.Max(2, h / 2 - 1)))
+                    using (var b = new SolidBrush(c[0])) g.FillPath(b, path);
+                    g.SmoothingMode = SmoothingMode.Default;
+                    TextRenderer.DrawText(g, label, Theme.SmallBold, br, c[1],
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                }
+                // keep the horizontal grid line
+                using (var p = new Pen(grid.GridColor)) g.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+                e.Handled = true;
+            }
+        }
+
         // ------------------------------------------------------------------ data
 
         /// <summary>Sets new results (unsorted); sorting runs in the background.</summary>
         /// <summary>Content snippets shown as tooltips (advanced search); null for normal search.</summary>
         public Dictionary<long, string> Snippets { set { snippets = value; } }
 
-        public void SetResults(long[] newItems, PathCache pc, bool keepView)
+        public void SetResults(long[] newItems, PathCache pc, bool keepView, int totalCount = -1)
         {
+            total = totalCount;
             raw = newItems ?? new long[0];
             paths = pc;
             Resort(keepView);
@@ -299,43 +451,6 @@ namespace FileFinder231
             }
         }
 
-        // 문서종류 colors: (background, text)
-        private static readonly Dictionary<string, Color[]> TypeColors = new Dictionary<string, Color[]>
-        {
-            { "PowerPoint", new[] { Color.FromArgb(252, 222, 208), Color.FromArgb(184, 61, 20) } },
-            { "Excel",      new[] { Color.FromArgb(214, 239, 222), Color.FromArgb(24, 110, 60) } },
-            { "CSV",        new[] { Color.FromArgb(232, 245, 214), Color.FromArgb(80, 120, 30) } },
-            { "Word",       new[] { Color.FromArgb(214, 227, 248), Color.FromArgb(35, 80, 160) } },
-            { "한글",       new[] { Color.FromArgb(208, 240, 246), Color.FromArgb(0, 120, 150) } },
-            { "PDF",        new[] { Color.FromArgb(250, 214, 214), Color.FromArgb(200, 30, 30) } },
-            { "텍스트",     new[] { Color.FromArgb(236, 236, 236), Color.FromArgb(70, 70, 70) } },
-            { "메일",       new[] { Color.FromArgb(255, 241, 200), Color.FromArgb(150, 110, 0) } },
-            { "이미지",     new[] { Color.FromArgb(234, 222, 246), Color.FromArgb(110, 60, 160) } },
-            { "압축",       new[] { Color.FromArgb(240, 228, 206), Color.FromArgb(130, 90, 40) } },
-            { "실행 파일",  new[] { Color.FromArgb(222, 222, 230), Color.FromArgb(50, 50, 80) } },
-            { "바로가기",   new[] { Color.FromArgb(230, 230, 230), Color.FromArgb(90, 90, 90) } },
-            { "동영상",     new[] { Color.FromArgb(250, 220, 236), Color.FromArgb(170, 40, 110) } },
-            { "음악",       new[] { Color.FromArgb(250, 228, 242), Color.FromArgb(160, 60, 130) } },
-            { "CAD",        new[] { Color.FromArgb(220, 224, 246), Color.FromArgb(60, 60, 150) } },
-            { "웹 문서",    new[] { Color.FromArgb(220, 240, 250), Color.FromArgb(30, 100, 150) } },
-            { "설정/데이터", new[] { Color.FromArgb(236, 240, 228), Color.FromArgb(90, 100, 70) } },
-        };
-
-        private Font typeFont;
-
-        private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
-        {
-            if (e.ColumnIndex < 0 || roles[e.ColumnIndex] != 3) return;
-            var label = e.Value as string;
-            Color[] c;
-            if (label == null || !TypeColors.TryGetValue(label, out c)) return;
-            if (typeFont == null) typeFont = new Font(grid.DefaultCellStyle.Font, FontStyle.Bold);
-            e.CellStyle.BackColor = c[0];
-            e.CellStyle.ForeColor = c[1];
-            e.CellStyle.SelectionBackColor = Blend(c[0], c[1], 0.25);
-            e.CellStyle.SelectionForeColor = Color.Black;
-            e.CellStyle.Font = typeFont;
-        }
 
         public static string FormatTime(long ft)
         {

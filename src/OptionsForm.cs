@@ -25,12 +25,15 @@ namespace FileFinder231
         private readonly List<string> ntfsLetters = new List<string>();
 
         public bool IndexChanged { get; private set; }
+        public bool EngineChanged { get; private set; }
+        private readonly RadioButton engAuto = new RadioButton(), engEv = new RadioButton(), engBuiltin = new RadioButton();
+        private readonly NumericUpDown maxResults = new NumericUpDown();
 
         public OptionsForm(Settings cfg, int tab)
         {
             this.cfg = cfg;
             Text = "옵션 - 231 File Finder";
-            Font = new Font("맑은 고딕", 9f);
+            Theme.StyleDialog(this);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false;
@@ -38,6 +41,7 @@ namespace FileFinder231
             ClientSize = new Size(620, 470);
 
             var tabs = new TabControl { Location = new Point(10, 10), Size = new Size(600, 410) };
+            tabs.TabPages.Add(EnginePage());
             tabs.TabPages.Add(NtfsPage());
             tabs.TabPages.Add(FolderPage());
             tabs.TabPages.Add(ExcludePage());
@@ -46,8 +50,8 @@ namespace FileFinder231
             if (tab >= 0 && tab < tabs.TabPages.Count) tabs.SelectedIndex = tab;
             Controls.Add(tabs);
 
-            var ok = new Button { Text = "확인", DialogResult = DialogResult.OK, Location = new Point(430, 430), Size = new Size(85, 28) };
-            var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Location = new Point(525, 430), Size = new Size(85, 28) };
+            var ok = Theme.MakeButton("확인", true); ok.DialogResult = DialogResult.OK; ok.Location = new Point(430, 430); ok.Size = new Size(85, 30);
+            var cancel = Theme.MakeButton("취소", false); cancel.DialogResult = DialogResult.Cancel; cancel.Location = new Point(525, 430); cancel.Size = new Size(85, 30);
             ok.Click += (s, e) => SaveAll();
             Controls.Add(ok); Controls.Add(cancel);
             AcceptButton = ok; CancelButton = cancel;
@@ -56,6 +60,54 @@ namespace FileFinder231
         private static Label Note(string text, int y, int h = 36)
         {
             return new Label { Text = text, Location = new Point(12, y), Size = new Size(565, h), ForeColor = Color.DimGray };
+        }
+
+        private TabPage EnginePage()
+        {
+            var p = new TabPage("검색 엔진") { BackColor = Theme.Window };
+            string cur = cfg.Get("Engine", "auto");
+            engAuto.Text = "자동 — Everything이 설치되어 있으면 Everything 사용 (권장)";
+            engEv.Text = "항상 Everything 사용";
+            engBuiltin.Text = "231 자체 인덱스 사용 (Everything 없이 동작, NTFS 빠른 인덱스는 관리자 권한 필요)";
+            engAuto.Location = new Point(14, 16); engEv.Location = new Point(14, 42); engBuiltin.Location = new Point(14, 68);
+            engAuto.AutoSize = engEv.AutoSize = engBuiltin.AutoSize = true;
+            (cur == "everything" ? engEv : cur == "builtin" ? engBuiltin : engAuto).Checked = true;
+            p.Controls.AddRange(new Control[] { engAuto, engEv, engBuiltin });
+
+            string exe = Everything.FindExe();
+            bool running = Everything.Running;
+            var st = new Label
+            {
+                Location = new Point(14, 104), Size = new Size(565, 40),
+                ForeColor = running ? Theme.Ok : exe != null ? Theme.Warn : Theme.Bad,
+                Text = running ? "● Everything 실행 중 — 연결 가능" + (exe != null ? "\n   " + exe : "")
+                     : exe != null ? "● Everything 설치됨 (실행 중 아님 — 필요하면 자동으로 시작합니다)\n   " + exe
+                     : "● Everything이 설치되어 있지 않습니다 (voidtools.com에서 무료로 받을 수 있습니다)"
+            };
+            p.Controls.Add(st);
+
+            var open = Theme.MakeButton("Everything 열기", false); open.Location = new Point(14, 152); open.Size = new Size(130, 30);
+            open.Click += (s, e) => { if (!Everything.Launch("")) MessageBox.Show(this, "Everything을 찾을 수 없습니다.", Text); };
+            var reidx = Theme.MakeButton("Everything 인덱스 다시 만들기", false); reidx.Location = new Point(152, 152); reidx.Size = new Size(200, 30);
+            reidx.Click += (s, e) =>
+            {
+                if (MessageBox.Show(this, "Everything의 인덱스를 처음부터 다시 만들까요?", Text, MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    Everything.Launch("-reindex");
+            };
+            var dl = Theme.MakeButton("다운로드 페이지", false); dl.Location = new Point(360, 152); dl.Size = new Size(120, 30);
+            dl.Click += (s, e) => { try { System.Diagnostics.Process.Start("https://www.voidtools.com/ko-kr/downloads/"); } catch { } };
+            p.Controls.Add(open); p.Controls.Add(reidx); p.Controls.Add(dl);
+
+            p.Controls.Add(new Label { Text = "한 표에 표시할 최대 결과 수:", Location = new Point(14, 200), AutoSize = true });
+            maxResults.Location = new Point(200, 197); maxResults.Width = 100; maxResults.Minimum = 1000; maxResults.Maximum = 1000000;
+            maxResults.Increment = 10000; maxResults.ThousandsSeparator = true;
+            maxResults.Value = Math.Max(1000, Math.Min(1000000, cfg.GetInt("MaxResults", 50000)));
+            p.Controls.Add(maxResults);
+
+            p.Controls.Add(Note("Everything 엔진을 쓰면 검색할 드라이브·폴더·네트워크 드라이브(Z: 등)와 제외 항목은 Everything에서 설정합니다:\n" +
+                "Everything 실행 → 도구 → 옵션 → 인덱스 (NTFS / 폴더 / 제외 목록).  이 프로그램은 관리자 권한 없이 실행됩니다.\n" +
+                "다른 탭의 드라이브·폴더 설정은 '231 자체 인덱스'를 쓸 때만 적용됩니다 (제외 폴더·패턴은 두 엔진 모두 적용).", 240, 120));
+            return p;
         }
 
         private TabPage NtfsPage()
@@ -263,6 +315,11 @@ namespace FileFinder231
             cfg.Set("CustomExt", customExt.Text.Trim());
             cfg.SetBool("HideWhenEmpty", hideEmpty.Checked);
             cfg.SetBool("RunAsAdmin", runAdmin.Checked);
+
+            string engine = engEv.Checked ? "everything" : engBuiltin.Checked ? "builtin" : "auto";
+            EngineChanged = engine != cfg.Get("Engine", "auto");
+            cfg.Set("Engine", engine);
+            cfg.SetInt("MaxResults", (int)maxResults.Value);
 
             IndexChanged = oldNtfs != string.Join("|", inc) || oldFolders != string.Join("|", cfg.GetList("Folders")) || oldWatch != watch.Checked;
         }

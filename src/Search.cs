@@ -281,6 +281,7 @@ namespace FileFinder231
         public bool ExcludeHidden, ExcludeSystem;
         public List<string> ExcludeFolders = new List<string>();
         public List<Regex> ExcludePatterns = new List<Regex>();
+        public List<string> ExcludePatternText = new List<string>();
         public bool HideAllWhenEmpty;
 
         public static Regex Wildcard(string pat)
